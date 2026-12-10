@@ -432,7 +432,6 @@ export function EntryPage() {
             ['Display name', s.name],
             ['Authors', s.authors],
             ['Organization', s.org],
-            ['Contact', s.email && <a href={`mailto:${s.email}`}>{s.email}</a>],
             [
               'Package',
               <a

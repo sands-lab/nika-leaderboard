@@ -508,7 +508,6 @@ def load_submission(
         "report": info.get("report"),
         "logo": info.get("logo"),
         "github": info.get("github"),
-        "email": info.get("email"),
         "trajectories_url": trajectories_url,
         "trajectories_relpath": traj_rel if isinstance(traj_rel, str) else None,
         **model_identity(repo_root, agent.get("model") or run.get("model")),
