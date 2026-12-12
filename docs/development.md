@@ -48,6 +48,15 @@ Only the entry page shows [audited RCA F1](https://github.com/sands-lab/nika/blo
 
 For restricted trajectories, configure the repository secret `HF_TOKEN`. Validation runs from the trusted base workflow on `pull_request_target`. It reads PR packages as data and delegates execution to pinned NIKA code. Catalog tests and icon checks run separately on `pull_request` without audit credentials. The `nika-audit` runner uses its local Codex subscription for automatic model review and stores candidate rules in the review evidence artifact. To open NIKA issues and a draft knowledge PR, manually run **Validate submission** with `publish_proposals` enabled.
 
+If an entry PR gets no validation run, or the run ends with `startup_failure` and no jobs, check **Settings → Actions → Policy insights** for a blocked event. The [entry audit event policy](../.github/policies/submission-audit.json) allows `pull_request_target` and `workflow_dispatch` for this workflow only. A repository administrator can install it again:
+
+```shell
+gh api --method POST repos/sands-lab/nika-leaderboard/actions/policies \
+  --input .github/policies/submission-audit.json
+```
+
+Until automatic runs work, run **Validate submission** from `main` with the PR number in `pull_request` and `publish_proposals` disabled; the run posts the `validate` check on the PR. Rerunning a failed run reuses the NIKA commit it checked out first. To audit with a newer NIKA `dev`, push to the PR branch or close and reopen the PR.
+
 The `vendor-icons` job reports packages that the site would show without a model or vendor icon, with the `catalog/vendors.json` entry that would fix each one. A package passes when it has a saved icon, or when LobeHub or the vendor's Hugging Face organization has one that the resolver will download after merge. The job runs only on pull requests that add or change a submission package, checking those packages, and on the resolver bot's catalog proposals, checking every package. Other maintenance pull requests skip it. It is deliberately not a required check: a failure marks a display gap, and the maintainer decides whether to merge anyway. To run it locally:
 
 ```shell
