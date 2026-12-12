@@ -1,0 +1,42 @@
+{
+  "case_consistency": 0.43529411764705883,
+  "conditional_mean_detection_score": 0.9135802469135802,
+  "conditional_mean_localization_f1": 0.7620049382716049,
+  "conditional_mean_rca_f1": 0.6886160493827161,
+  "fault_mean_localization_f1": 0.7507333333333334,
+  "fault_mean_rca_f1": 0.6725162280701754,
+  "healthy_false_positive_rate": null,
+  "healthy_mean_detection_score": 0.5185185185185185,
+  "main_score": null,
+  "mean_detection_score": 0.8705882352941177,
+  "mean_localization_f1": 0.7261458823529411,
+  "mean_rca_f1": 0.6562105882352942,
+  "n_agent_failed": 12,
+  "n_success": 243,
+  "n_trials_expected": 255,
+  "n_trials_present": 255,
+  "primary_metric": "rca_f1",
+  "status_counts": {
+    "grading_error": 0,
+    "infra_error": 0,
+    "no_submission": 12,
+    "scored": 243
+  },
+  "steps_totals": {
+    "steps": 12859,
+    "tool_calls": 13741,
+    "tool_errors": 94
+  },
+  "submission_rate": 0.9529411764705882,
+  "token_totals": {
+    "in_tokens": 833255124,
+    "out_tokens": 10080532
+  },
+  "validity_counts": {
+    "empty_report": 27,
+    "fault_absent_at_cleanup": 2,
+    "max_steps_exhausted": 34,
+    "no_submission": 12
+  },
+  "vendor_deltas": {}
+}

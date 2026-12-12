@@ -1,0 +1,40 @@
+info:
+  name: Codex + Qwen3.8-27B-FP8
+  authors: NIKA Team
+  org: null
+  site: https://sands-lab.github.io/nika/
+  report: https://arxiv.org/abs/2512.16381
+  logo: null
+  email: null
+  github: https://github.com/sands-lab/nika
+agent:
+  model: Qwen3.8-27B-FP8
+  framework: Codex
+  tools:
+  - containerlab_srl_mcp_server
+  - k8s_mcp_server
+  - kathara_base_mcp_server
+  - pingmesh_mcp_server
+  - packet_capture_mcp_server
+  - kathara_frr_mcp_server
+  - kathara_bmv2_mcp_server
+  - kathara_sdn_mcp_server
+  - kathara_telemetry_mcp_server
+  - task_mcp_server
+  skills: []
+  optimization_methods: []
+  tags: []
+  extra:
+    nika_agent: cli.codex
+    model_repository: Qwen/Qwen3.8-27B-FP8
+    serving: vLLM, FP8 weights, 262144-token context, prefix caching; KAUST ROCS (2x
+      A100 40GB) and ORIX (2x H100/H200) deployments
+    reasoning_effort: medium
+    max_steps: 100
+    max_tokens: null
+    agent_timeout_sec: 14400
+    case_timeout_sec: 15000
+    nika_git_commit: 543fcae713ea58f3c3021ac6a5f74333a180cad1
+    hf_repo: Qwen/Qwen3.8-27B-FP8
+    hf_revision: c3a462cc3d38cf351f3b26cbd763469eeb74ef81
+    hf_revision_source: latest
