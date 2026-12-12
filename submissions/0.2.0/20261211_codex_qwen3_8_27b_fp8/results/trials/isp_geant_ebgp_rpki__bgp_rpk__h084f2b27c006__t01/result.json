@@ -1,0 +1,39 @@
+{
+  "case_key": "isp_geant_ebgp_rpki__bgp_rpk__h084f2b27c006",
+  "gt_fault_types": [
+    "bgp_rpki_invalid_route_leak"
+  ],
+  "link_count": null,
+  "metrics": {
+    "detection_score": 0.0,
+    "fault_type_f1": 0.0,
+    "fault_type_precision": 0.0,
+    "fault_type_recall": 0.0,
+    "in_tokens": 6547385,
+    "localization_accuracy": 0.0,
+    "localization_f1": 0.0,
+    "localization_precision": 0.0,
+    "localization_recall": 0.0,
+    "out_tokens": 47990,
+    "rca_accuracy": 0.0,
+    "rca_f1": 0.0,
+    "rca_precision": 0.0,
+    "rca_recall": 0.0,
+    "steps": 99,
+    "tool_calls": 102,
+    "tool_errors": 0
+  },
+  "node_count": 45,
+  "outcome": "agent_failed",
+  "predicted_fault_types": null,
+  "problem": "bgp_rpki_invalid_route_leak",
+  "scenario": "isp_geant_ebgp_rpki",
+  "score_status": "no_submission",
+  "trial_id": "isp_geant_ebgp_rpki__bgp_rpk__h084f2b27c006__t01",
+  "trial_index": 1,
+  "validity_flags": [
+    "no_submission",
+    "empty_report",
+    "max_steps_exhausted"
+  ]
+}
