@@ -145,6 +145,11 @@ export interface RcaConfusionBlock {
 }
 
 export interface SubmissionDetail extends SubmissionSummary {
+  audit?: {
+    kb_revision: string
+    rca_f1_audited: number
+    flagged_trials: Record<string, { rule: string; title: string; steps: number[] }[]>
+  }
   /** The package's README.md, verbatim. */
   readme?: string | null
   trials: TrialRow[]

@@ -15,6 +15,8 @@ import {
   formatDateUtc,
   formatInt,
   formatPct,
+  formatScore,
+  SCORE_DIGITS,
   loadSubmissionDetail,
 } from '../lib/data'
 import { useLeaderboardData } from '../lib/LeaderboardDataContext'
@@ -38,7 +40,7 @@ import {
   taskTokens,
 } from '../lib/pricing'
 import { servingLabel } from '../lib/providerMeta'
-import type { SubmissionSummary } from '../lib/types'
+import type { SubmissionDetail, SubmissionSummary } from '../lib/types'
 
 const NIKA_REPO = 'https://github.com/sands-lab/nika'
 const ARCHIVE_REPO = 'https://github.com/sands-lab/nika-leaderboard'
@@ -129,7 +131,9 @@ export function EntryPage() {
   const { submissions, pricing, overrides, priceMode, loading, error } =
     useLeaderboardData()
   const id = `${version}/${dirname}`
-  const [readme, setReadme] = useState<string | null>(null)
+  const [detail, setDetail] = useState<SubmissionDetail | null>(null)
+  const audit = detail?.id === id ? detail.audit : undefined
+  const flagged = Object.entries(audit?.flagged_trials ?? {})
 
   // Rank among the whole release, not the filtered table the visitor came from.
   const release = useMemo(
@@ -140,14 +144,14 @@ export function EntryPage() {
 
   useEffect(() => {
     let cancelled = false
-    setReadme(null)
+    setDetail(null)
     if (!s) return
     loadSubmissionDetail(s.id)
       .then((d) => {
-        if (!cancelled) setReadme(d.readme ?? null)
+        if (!cancelled) setDetail(d)
       })
       .catch(() => {
-        // The summary already covers the page; the README is optional.
+        // The official score still comes from the index.
       })
     return () => {
       cancelled = true
@@ -241,6 +245,30 @@ export function EntryPage() {
           {cost?.perTask != null ? formatUsd(cost.perTask) : missingPrice}
         </Stat>
       </div>
+
+      {audit && (
+        <section className="entry-facts entry-audit">
+          <h2>Audited RCA F1 · {formatScore(audit.rca_f1_audited, SCORE_DIGITS)}</h2>
+          <p>Trials flagged by blocking rules count as zero here. Rank uses the original RCA F1.</p>
+          <details>
+            <summary>{flagged.length} flagged {flagged.length === 1 ? 'trial' : 'trials'} · Rule set {audit.kb_revision.slice(0, 12)}</summary>
+            <p>Knowledge base SHA-256 <code>{audit.kb_revision}</code></p>
+            {flagged.map(([trial, hits]) => (
+              <div className="entry-facts__row" key={trial}>
+                <code>{trial}</code>
+                <div>
+                  {hits.map(({ rule, title, steps }) => (
+                    <div key={rule}>
+                      <strong>{title}</strong> · <code>{rule}</code>
+                      {steps.length > 0 ? ` · ${steps.length === 1 ? 'Step' : 'Steps'} ${steps.join(', ')}` : ' · Trial-level finding'}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </details>
+        </section>
+      )}
 
       <div className="entry-grid">
         <Facts
@@ -445,7 +473,7 @@ export function EntryPage() {
           ]}
         />
 
-        {readme && <Readme text={readme} />}
+        {detail?.id === id && detail.readme && <Readme text={detail.readme} />}
       </div>
     </div>
   )

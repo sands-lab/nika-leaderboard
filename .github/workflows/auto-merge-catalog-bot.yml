@@ -122,8 +122,14 @@ jobs:
                 continue ;;
             esac
 
-            # --match-head-commit refuses the merge if the bot pushed again
-            # after the checks above.
+            # A submission must never enter through catalog automation.
+            labels=$(gh pr view "$pr" --json labels --jq '.labels[].name')
+            paths=$(gh pr diff "$pr" --name-only)
+            if grep -qx 'audit-flagged' <<<"$labels" || grep -q '^submissions/' <<<"$paths"; then
+              echo "#$pr: requires a maintainer merge."
+              continue
+            fi
+            # Refuse the merge if the bot pushed again after the checks above.
             gh pr merge "$pr" --merge --delete-branch --match-head-commit "$head"
             echo "#$pr: merged after two days without activity." | tee -a "$GITHUB_STEP_SUMMARY"
           done

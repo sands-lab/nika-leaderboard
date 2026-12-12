@@ -1703,6 +1703,34 @@ a.model-name:hover {
   min-width: 0;
 }
 
+.entry-audit {
+  margin-bottom: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.entry-audit p {
+  margin: 0.4rem 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.entry-audit summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.entry-audit .entry-facts__row {
+  grid-template-columns: 30% minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (max-width: 700px) {
+  .entry-audit .entry-facts__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+}
+
 .entry-facts dl {
   margin: 0;
 }

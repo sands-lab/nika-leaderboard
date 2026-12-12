@@ -568,6 +568,16 @@ def load_submission(
         "rca_confusion": rca_confusion,
         "name_to_category": problem_to_category(catalog_lookup, problem_domains),
     }
+    # Older audit reports use a different shortcut heuristic and have no KB revision.
+    audit_path = package_dir / "audit.json"
+    if verification_status == "verified" and audit_path.is_file():
+        audit = load_json(audit_path)
+        if audit.get("kb_revision"):
+            detail["audit"] = {
+                "kb_revision": audit["kb_revision"],
+                "rca_f1_audited": audit["scores"]["rca_f1_audited"],
+                "flagged_trials": audit["flagged_trials"],
+            }
     return summary, detail
 
 
