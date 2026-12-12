@@ -40,7 +40,6 @@ export interface SubmissionSummary {
   report: string | null
   logo: string | null
   github: string | null
-  email: string | null
   /** Hub tree URL for paired trajectories when identity.trajectories_relpath is set. */
   trajectories_url: string | null
   trajectories_relpath?: string | null

@@ -21,13 +21,13 @@ In a terminal at the root of your **NIKA checkout**, submit the completed run:
 
 ```shell
 uv run nika leaderboard submit --result_dir results/my-run \
-  --name "My Agent" --authors "Your Name" \
+  --name "My Agent" --authors "Your Name" --email "you@example.com" \
   --traj-repo nika-bench/nika-trajectories
 ```
 
-Replace `results/my-run` with your run directory. Add `--dry-run` to inspect and validate the packages locally without uploading; authentication is not needed for a dry run.
+Replace `results/my-run` with your run directory. The contact email is encrypted so that only the NIKA maintainers can read it. Add `--dry-run` to inspect and validate the packages locally without uploading; authentication is not needed for a dry run.
 
-The command opens two pull requests: compact scores here and agent trajectories on Hugging Face. It prints both URLs for review. Maintainers review and merge both; submitting does not publish an entry immediately.
+Submitting means you accept the [submission rules](https://github.com/sands-lab/nika/blob/main/docs/benchmarks/leaderboard-submission.md#submission-rules). The command opens two pull requests: compact scores here and agent trajectories on Hugging Face. It prints both URLs for review. Maintainers review and merge both; submitting does not publish an entry immediately.
 
 Keep raw traces, packet captures, and full session logs out of this repository. See the [submission guide](https://github.com/sands-lab/nika/blob/main/docs/benchmarks/leaderboard-submission.md) for custom metadata, package requirements, and upload troubleshooting.
 
