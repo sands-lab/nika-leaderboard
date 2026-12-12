@@ -80,7 +80,8 @@ test('model metadata and generated entry labels reach the leaderboard', async ({
   expect(names).toContain('Qwen3.5 27B · ReAct · GEPA (d+s)')
   const reactEntry = submissions.find((s: { agent_type: string }) => s.agent_type === 'byo.langgraph')
   expect(reactEntry.framework).toBe('ReAct')
-  expect(reactEntry.name).toBe(`${reactEntry.model} · ReAct`)
+  const effort = reactEntry.reasoning_effort ? ` (${reactEntry.reasoning_effort})` : ''
+  expect(reactEntry.name).toBe(`${reactEntry.model}${effort} · ReAct`)
   await expect(
     page.locator('tr.entry-row').filter({ hasText: 'ReAct' }).filter({ hasText: reactEntry.model }).first(),
   ).toBeVisible()
@@ -220,4 +221,33 @@ test('leader cards contain readable model names and exclude unknown costs', asyn
     await page.screenshot({ path: testInfo.outputPath(`leaders-${width}.png`), fullPage: true, animations: 'disabled' })
     await page.locator('.leaders').screenshot({ path: testInfo.outputPath(`cards-${width}.png`), animations: 'disabled' })
   }
+})
+
+test('the audit belongs to the entry only and leaves the ranking score intact', async ({ page }) => {
+  const { submissions } = await (await page.request.get('/data/index.json')).json()
+  expect(submissions.every((s: object) => !('audit' in s) && !('rca_f1_audited' in s))).toBe(true)
+  const entry = submissions[0]
+  await page.route('**/data/submissions/*.json', async (route) => {
+    const response = await route.fetch()
+    const detail = await response.json()
+    detail.audit = {
+      kb_revision: 'abcdef0123456789'.repeat(4),
+      rca_f1_audited: 0.123,
+      flagged_trials: {
+        task__t01: [{ rule: 'TOOL-POLICY', title: 'Tool outside the allowed set', steps: [4, 8] }],
+      },
+    }
+    await route.fulfill({ response, json: detail })
+  })
+  await page.goto('/#/')
+  await expect(page.locator('tr.entry-row').first()).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(/audited|flagged trials/i)
+  await page.goto('/#/entry/' + entry.id)
+  await expect(page.locator('.entry-stats')).toContainText(entry.mean_rca_f1.toFixed(3))
+  const audit = page.locator('.entry-audit')
+  await expect(audit).toContainText('Audited RCA F1 · 0.123')
+  await audit.locator('summary').click()
+  await expect(audit).toContainText('abcdef012345')
+  await expect(audit).toContainText('task__t01')
+  await expect(audit).toContainText('TOOL-POLICY · Steps 4, 8')
 })

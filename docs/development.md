@@ -40,9 +40,11 @@ uv run python scripts/build_leaderboard_data.py --skip-catalog-refresh
 
 The catalog validator checks source URLs, dates, rates, quote ordering, and icon files. Missing models remain pending. The `model-metadata` job runs these checks on each pull request.
 
-The required `validate` check runs when `changes` finds a new or changed scores package. It delegates package validation and trajectory auditing to NIKA’s reusable workflow, then requires that audit to succeed. Blocking findings and incomplete audits fail validation. Other maintenance PRs skip this check.
+The required `validate` check runs when `changes` finds a new or changed scores package. It delegates package validation and trajectory auditing to NIKA’s reusable workflow, then requires that audit to succeed. Incomplete audits and missing reports fail validation. A blocking finding triggers the `audit-flagged` label and a PR comment listing affected trials and rules. A maintainer must decide whether to merge. Catalog automation skips flagged PRs and all submission changes.
 
-The reusable workflow uses `NIKA_REF`, with its pinned auditor commit as the default. The selected revision must provide `leaderboard validate --fetch-trajectories`. It downloads the paired trajectories at an immutable Hub revision and publishes JSON reports with cited evidence. The PR comment links those reports; warnings require maintainer review. Forks with read-only comment tokens retain their reports in Actions artifacts and the job summary.
+The reusable workflow uses the merged auditor on NIKA’s `dev` branch. It downloads paired trajectories at an immutable Hub revision and checks the public audit details against its own report. The PR comment links the evidence. Warnings and model findings do not affect scores.
+
+Only the entry page shows [audited RCA F1](https://github.com/sands-lab/nika/blob/dev/docs/benchmarks/leaderboard-submission.md#audit-recorded-evidence), the knowledge base revision and the flagged trials. The builder omits these details for unverified entries and older reports without a rule revision. Ranking and uncertainty estimates use the original scores.
 
 For restricted trajectories, configure the repository secret `HF_TOKEN`. Validation runs from the trusted base workflow on `pull_request_target`. It reads PR packages as data and delegates execution to pinned NIKA code. Catalog tests and icon checks run separately on `pull_request` without audit credentials. The `nika-audit` runner uses its local Codex subscription for automatic model review and stores candidate rules in the review evidence artifact. To open NIKA issues and a draft knowledge PR, manually run **Validate submission** with `publish_proposals` enabled.
 

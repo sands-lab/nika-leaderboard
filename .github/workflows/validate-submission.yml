@@ -133,7 +133,7 @@ jobs:
       publish_proposals: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_proposals == true }}
 
   validate:
-    needs: [changes, trajectory-audit, unverified-scores]
+    needs: [changes, trajectory-audit, unverified-scores, audit-report]
     # Also run when discovery did not succeed, so a broken `changes` job fails
     # this required check instead of skipping it.
     if: ${{ !cancelled() }}
@@ -149,9 +149,9 @@ jobs:
           exit 1
 
       - name: Require trajectory audit
-        if: needs.changes.outputs.audit_packages != '' && needs.trajectory-audit.result != 'success'
+        if: needs.changes.outputs.audit_packages != '' && (needs.trajectory-audit.result != 'success' || needs.audit-report.result != 'success')
         run: |
-          echo "::error::Trajectory audit did not pass (${{ needs.trajectory-audit.result }}); inspect its evidence artifacts."
+          echo "::error::Check the trajectory audit (${{ needs.trajectory-audit.result }}) and PR report (${{ needs.audit-report.result }})."
           exit 1
 
       - name: Require unverified scores validation
@@ -165,6 +165,7 @@ jobs:
         uses: actions/github-script@v7
         env:
           SCORES_REF: ${{ needs.changes.outputs.scores_ref }}
+          AUDIT_REPORT: ${{ needs.audit-report.result }}
           DISCOVERY: ${{ needs.changes.result }}
           AUDIT_PACKAGES: ${{ needs.changes.outputs.audit_packages }}
           UNVERIFIED_PACKAGES: ${{ needs.changes.outputs.unverified_packages }}
@@ -174,7 +175,7 @@ jobs:
           script: |
             const number = context.payload.pull_request?.number || Number(context.payload.inputs?.pull_request);
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
-            const passed = process.env.DISCOVERY === 'success' && (!process.env.AUDIT_PACKAGES || process.env.AUDIT_RESULT === 'success') && (!process.env.UNVERIFIED_PACKAGES || process.env.UNVERIFIED_RESULT === 'success');
+            const passed = process.env.DISCOVERY === 'success' && (!process.env.AUDIT_PACKAGES || (process.env.AUDIT_RESULT === 'success' && process.env.AUDIT_REPORT === 'success')) && (!process.env.UNVERIFIED_PACKAGES || process.env.UNVERIFIED_RESULT === 'success');
             const summary = process.env.UNVERIFIED_PACKAGES
               ? 'Unverified entries require scores-package validation against published manifests. Trajectories and self-reported claims were not audited. Other entries require paired-package validation and model review.'
               : 'Paired-package validation and model review must complete before accepting an entry.';
@@ -191,17 +192,18 @@ jobs:
     permissions:
       contents: read
       actions: read
+      issues: write
       pull-requests: write
     steps:
       - uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           pattern: submission-audit-*
           path: audit-reports
       - name: Report the audit on the pull request
         uses: actions/github-script@v7
-        continue-on-error: true
         env:
+          SCORES_REF: ${{ needs.changes.outputs.scores_ref }}
+          AUDIT_PACKAGES: ${{ needs.changes.outputs.audit_packages }}
           AUDIT_RESULT: ${{ needs.trajectory-audit.result }}
           PR_NUMBER: ${{ needs.changes.outputs.pr_number }}
         with:
@@ -210,24 +212,59 @@ jobs:
             const path = require('path');
             const marker = '<!-- nika-trajectory-audit -->';
             const rows = [];
+            const flags = [];
+            const clean = value => String(value).replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 160);
+            let blocked = false;
             if (fs.existsSync('audit-reports')) {
               for (const name of fs.readdirSync('audit-reports')) {
                 const file = path.join('audit-reports', name, 'audit.json');
                 if (!fs.existsSync(file)) continue;
                 const report = JSON.parse(fs.readFileSync(file, 'utf8'));
-                const slug = String(report.package?.slug || '').replace(/[^a-zA-Z0-9_.-]/g, '');
-                const verdict = ['pass', 'warn', 'block'].includes(report.verdict) ? report.verdict : 'unknown';
+                const slug = clean(report.package?.slug || '');
+                const verdict = report.verdict;
+                if (!['pass', 'warn', 'block'].includes(verdict)) throw new Error('Unknown trajectory audit verdict.');
                 const trials = Number.isSafeInteger(report.package?.n_trials) ? report.package.n_trials : '?';
+                if (verdict === 'block') {
+                  blocked = true;
+                  for (const [trial, hits] of Object.entries(report.flagged_trials || {})) {
+                    for (const hit of hits) {
+                      const steps = hit.steps.filter(Number.isSafeInteger).slice(0, 10);
+                      flags.push(`- \`${slug}\` · \`${clean(trial)}\` · \`${clean(hit.rule)}\`` +
+                        (steps.length ? ' · steps ' + steps.join(', ') : ''));
+                    }
+                  }
+                }
                 rows.push('| ' + slug + ' | ' + verdict + ' | ' + trials + ' |');
               }
+            }
+            const issue_number = Number(process.env.PR_NUMBER);
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: issue_number});
+            if (pr.head.sha !== process.env.SCORES_REF) throw new Error('PR changed during audit.');
+            const complete = rows.length === process.env.AUDIT_PACKAGES.trim().split('\n').length;
+            const label = 'audit-flagged';
+            if (blocked) {
+              try {
+                await github.rest.issues.getLabel({...context.repo, name: label});
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({...context.repo, name: label, color: 'D97706',
+                  description: 'Blocking audit finding. A maintainer must decide whether to merge.'});
+              }
+              await github.rest.issues.addLabels({...context.repo, issue_number, labels: [label]});
+            } else if (complete && process.env.AUDIT_RESULT === 'success' && pr.labels.some(l => l.name === label)) {
+              await github.rest.issues.removeLabel({...context.repo, issue_number, name: label});
             }
             const runUrl = context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId;
             const body = marker + '\n## Trajectory audit\n\n' +
               'Audit job: **' + process.env.AUDIT_RESULT + '**. [Reports and cited evidence](' + runUrl + ').\n\n' +
               (rows.length ? '| Entry | Verdict | Trials |\n| --- | --- | --- |\n' + rows.join('\n') + '\n\n' : 'No completed audit report. Inspect the job failure before accepting this entry.\n\n') +
-              'Warnings require review. The audit preserves recorded trajectories and scores.';
+              (blocked ? '**Maintainer merge required.** Blocking hits count as zero only in the audited score.\n\n' +
+                flags.slice(0, 30).join('\n') + (flags.length > 30 ? '\nSee the reports for all findings.' : '') :
+                'Warnings and model findings are informational. Official scores are unchanged.');
             await core.summary.addRaw(body).write();
-            const comments = await github.paginate(github.rest.issues.listComments, {...context.repo, issue_number: Number(process.env.PR_NUMBER)});
+            const comments = await github.paginate(github.rest.issues.listComments, {...context.repo, issue_number});
             const previous = comments.find(c => c.user?.login === 'github-actions[bot]' && c.body?.includes(marker));
             if (previous) await github.rest.issues.updateComment({...context.repo, comment_id: previous.id, body});
-            else await github.rest.issues.createComment({...context.repo, issue_number: Number(process.env.PR_NUMBER), body});
+            else await github.rest.issues.createComment({...context.repo, issue_number, body});
+            if (!complete) core.setFailed('Missing trajectory audit reports.');
+            if (blocked && pr.auto_merge) core.setFailed('Disable auto-merge before a maintainer merges this entry.');
