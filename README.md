@@ -29,6 +29,8 @@ Replace `results/my-run` with your run directory. The contact email is encrypted
 
 Submitting means you accept the [submission rules](https://github.com/sands-lab/nika/blob/dev/docs/benchmarks/leaderboard-submission.md#submission-rules). The command opens two pull requests: compact scores here and agent trajectories on Hugging Face. It prints both URLs for review. Maintainers review and merge both; submitting does not publish an entry immediately.
 
+CI audits the trajectories before an entry is accepted. To submit scores only, add `--skip-trajectories`; the entry is then validated against the release and shown as unverified.
+
 Keep raw traces, packet captures, and full session logs out of this repository. See the [submission guide](https://github.com/sands-lab/nika/blob/dev/docs/benchmarks/leaderboard-submission.md) for custom metadata, package requirements, and upload troubleshooting.
 
 ## How the catalog stays up to date

@@ -14,24 +14,47 @@ PACKAGE = "submissions/0.2.0/example"
 
 
 class EntryRoutingTest(unittest.TestCase):
-    def route(self, files, policy, changed_files=None, updated_head=False):
+    def route(
+        self, files, policy, changed_files=None, updated_head=False, hub=None
+    ):
+        # By default every entry names trajectories that are on Hub main.
+        hub = hub or {"main": "all", "prs": []}
         fixture = {
             "updated_head": updated_head,
             "files": files,
             "policy": policy,
             "changed_files": len(files) if changed_files is None else changed_files,
+            "hub": hub,
         }
         harness = """
 const fixture = JSON.parse(process.argv[1]);
 const output = {};
 const context = {repo: {owner: 'sands-lab', repo: 'nika-leaderboard'},
   sha: 'trusted-workflow-sha', payload: {pull_request: {number: 87}}};
-const core = {setOutput: (key, value) => {output[key] = value}};
+const core = {setOutput: (key, value) => {output[key] = value}, info: () => {}};
+process.env.TRAJECTORY_WAIT_MS = '0';
+const relOf = path => 'trajectories/' + path.split('/').slice(1, 3).join('/');
+global.fetch = async url => {
+  const json = body => ({ok: true, status: 200, json: async () => body});
+  const tree = url.match(/tree\/main\/(.+)$/);
+  if (tree) {
+    const onMain = fixture.hub.main === 'all' || fixture.hub.main.includes(tree[1]);
+    return onMain ? json([{path: tree[1] + '/README.md'}]) : {ok: false, status: 404};
+  }
+  const discussions = fixture.hub.prs.map(rel => ({isPullRequest: true, title: 'Add trajectories ' + rel}));
+  return json({start: 0, count: discussions.length, discussions});
+};
 let reads = 0;
 const github = {rest: {pulls: {get: async () => ({data: {
   head: {sha: reads++ && fixture.updated_head ? 'updated-pr-sha' : 'entry-pr-sha'},
   changed_files: fixture.changed_files}}), listFiles: {}},
   repos: {getContent: async (args) => {
+    if (args.path.endsWith('/results/identity.yaml')) {
+      if (args.ref !== 'entry-pr-sha') throw new Error('Identity read from another revision');
+      if ((fixture.hub.undeclared || []).includes(args.path)) return {data: {content: Buffer.from('run: {}').toString('base64')}};
+      const text = 'trajectories_relpath: ' + relOf(args.path);
+      return {data: {content: Buffer.from(text).toString('base64')}};
+    }
     if (args.ref !== 'trusted-workflow-sha') throw new Error('Untrusted policy revision');
     if (args.path !== 'catalog/unverified.json') throw new Error('Unexpected policy path');
     if (fixture.policy === null) throw Object.assign(new Error('Not found'), {status: 404});
@@ -91,3 +114,22 @@ const github = {rest: {pulls: {get: async () => ({data: {
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("PR changed during package discovery", result.stderr)
+
+    def test_entries_without_trajectories_get_scores_only_validation(self):
+        names = ["merged", "pending", "absent", "undeclared"]
+        files = [{"filename": f"submissions/0.2.0/{n}/metadata.yaml"} for n in names]
+        hub = {
+            "main": ["trajectories/0.2.0/merged"],
+            "prs": ["trajectories/0.2.0/pending"],
+            "undeclared": ["submissions/0.2.0/undeclared/results/identity.yaml"],
+        }
+        result = self.route(files, None, hub=hub)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual(
+            output["audit_packages"],
+            "submissions/0.2.0/merged\nsubmissions/0.2.0/pending",
+        )
+        missing = "submissions/0.2.0/absent\nsubmissions/0.2.0/undeclared"
+        self.assertEqual(output["missing_trajectories"], missing)
+        self.assertEqual(output["unverified_packages"], missing)
