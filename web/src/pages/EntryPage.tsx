@@ -21,7 +21,9 @@ import {
 } from '../lib/data'
 import { useLeaderboardData } from '../lib/LeaderboardDataContext'
 import {
+  benchmarkRevision,
   formatAdaptation,
+  parseBenchmarkRevision,
   scaffoldTags,
   scoreRange,
   tieCount,
@@ -135,10 +137,15 @@ export function EntryPage() {
   const audit = detail?.id === id ? detail.audit : undefined
   const flagged = Object.entries(audit?.flagged_trials ?? {})
 
-  // Rank among the whole release, not the filtered table the visitor came from.
+  // Rank among the whole benchmark revision (e.g. 0.2.0 and 0.2.1 together),
+  // not the filtered table the visitor came from.
+  const entryRevision = useMemo(() => {
+    const match = submissions.find((r) => r.id === id)
+    return match ? benchmarkRevision(match) : parseBenchmarkRevision(version)
+  }, [submissions, id, version])
   const release = useMemo(
-    () => withRanks(submissions.filter((s) => s.benchmark_version === version)),
-    [submissions, version],
+    () => withRanks(submissions.filter((s) => benchmarkRevision(s) === entryRevision)),
+    [submissions, entryRevision],
   )
   const s = release.find((r) => r.id === id)
 
@@ -219,7 +226,7 @@ export function EntryPage() {
             <VerifiedMark official={s.official} status={s.verification_status} reason={s.verification_reason} />
           </h1>
           <p className="lede">
-            {s.name} · NIKA {s.benchmark_version}
+            {s.name} · NIKA {benchmarkRevision(s)}
             {s.split ? ` ${s.split} split` : ''}
           </p>
         </div>
@@ -360,7 +367,8 @@ export function EntryPage() {
         <Facts
           title="Run"
           rows={[
-            ['Benchmark', `NIKA ${s.benchmark_version}${s.split ? ` · ${s.split} split` : ''}`],
+            ['Benchmark', `NIKA ${benchmarkRevision(s)}${s.split ? ` · ${s.split} split` : ''}`],
+            ['Release version', s.benchmark_version],
             [
               'Design',
               s.case_count != null &&

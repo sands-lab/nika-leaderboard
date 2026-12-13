@@ -65,6 +65,8 @@ export interface SubmissionSummary {
   /** Free-form `agent.extra` from metadata.yaml. */
   extra?: Record<string, unknown>
   benchmark_version: string
+  /** Benchmark revision (EDITION.REVISION), e.g. `0.2`, used for grouping and display. */
+  benchmark_revision?: string
   split: string | null
   case_count: number | null
   n_trials: number | null

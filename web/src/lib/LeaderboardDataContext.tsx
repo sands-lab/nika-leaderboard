@@ -12,10 +12,12 @@ import { useSearchParams } from 'react-router-dom'
 import { loadIndex, loadMeta, loadPricing } from './data'
 import {
   applyFilters,
+  benchmarkRevision,
   defaultFilters,
   FILTER_PARAM_KEYS,
   filtersFromParams,
   filtersToParams,
+  parseBenchmarkRevision,
   qualifyNames,
 } from './metrics'
 import {
@@ -84,11 +86,11 @@ export function LeaderboardDataProvider({ children }: { children: ReactNode }) {
         setSubmissions(index.submissions)
         setMeta(metaFile)
         setPricing(priceFile)
-        // Prefer the latest release that has submissions; else latest known version.
+        // Prefer the latest revision that has submissions; else latest known revision.
         const versionsWithData = [
           ...new Set(
             index.submissions
-              .map((s) => s.benchmark_version)
+              .map((s) => benchmarkRevision(s))
               .filter((v): v is string => Boolean(v)),
           ),
         ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
@@ -99,9 +101,19 @@ export function LeaderboardDataProvider({ children }: { children: ReactNode }) {
               ? metaFile.versions[metaFile.versions.length - 1]
               : 'all'
         // A release pinned in the URL wins over the newest-with-data default.
-        setFiltersState(
-          filtersFromParams(initialParams.current, defaultFilters(initialVersion)),
+        // Normalize legacy full-version URLs (e.g. `?release=0.2.0`) to their revision (`0.2`).
+        const parsed = filtersFromParams(
+          initialParams.current,
+          defaultFilters(initialVersion),
         )
+        if (
+          parsed.version !== 'all' &&
+          !metaFile.versions.includes(parsed.version)
+        ) {
+          const rev = parseBenchmarkRevision(parsed.version)
+          if (metaFile.versions.includes(rev)) parsed.version = rev
+        }
+        setFiltersState(parsed)
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e))
       } finally {

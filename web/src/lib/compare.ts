@@ -1,3 +1,4 @@
+import { benchmarkRevision, parseBenchmarkRevision } from './metrics'
 import type { SubmissionDetail, SubmissionSummary, TrialRow } from './types'
 
 export interface CaseAggregate {
@@ -211,9 +212,9 @@ export function costBaseline(
   all: SubmissionSummary[],
   versions: Iterable<string>,
 ): CostBaseline {
-  const wanted = new Set(versions)
+  const wanted = new Set([...versions].map(parseBenchmarkRevision))
   const scope = wanted.size
-    ? all.filter((s) => wanted.has(s.benchmark_version))
+    ? all.filter((s) => wanted.has(benchmarkRevision(s)))
     : all
   const range = (pick: (s: SubmissionSummary) => number | null): CostRange | null => {
     const vals = scope

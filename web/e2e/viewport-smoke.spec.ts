@@ -69,9 +69,10 @@ test('model metadata and generated entry labels reach the leaderboard', async ({
   const response = await page.request.get('/data/index.json')
   const { submissions } = await response.json()
   const names = submissions.map((s: { name: string }) => s.name)
-  // Unique within a release, and never qualified by a run id or hash.
+  // Unique within a benchmark revision, and never qualified by a run id or hash.
   const keyed = submissions.map(
-    (s: { name: string; benchmark_version: string }) => `${s.benchmark_version}|${s.name}`,
+    (s: { name: string; benchmark_revision?: string; benchmark_version: string }) =>
+      `${s.benchmark_revision ?? s.benchmark_version}|${s.name}`,
   )
   expect(new Set(keyed).size).toBe(keyed.length)
   for (const name of names) expect(name).not.toMatch(/[0-9a-f]{12,}|preview-/)
@@ -150,13 +151,13 @@ test('labels repeated across releases gain the release only in a mixed view', as
   await page.goto('/#/analytics/analyze', { waitUntil: 'domcontentloaded' })
   const table = page.locator('main table').last()
   await expect(table).toContainText('Qwen3.5 27B · ReAct')
-  await expect(table).not.toContainText('· v0.2.0')
+  await expect(table).not.toContainText('· v0.2')
   const showFilters = page.getByRole('button', { name: 'Show filters' })
   if (await showFilters.isVisible()) await showFilters.click()
   await page.locator('select').first().selectOption('all')
-  await expect(table).toContainText('Qwen3.5 27B · ReAct · v0.1.0')
-  await expect(table).toContainText('Qwen3.5 27B · ReAct · v0.2.0')
-  await expect(table).not.toContainText('GPT-5 · ReAct · v0.1.0')
+  await expect(table).toContainText('Qwen3.5 27B · ReAct · v0.1')
+  await expect(table).toContainText('Qwen3.5 27B · ReAct · v0.2')
+  await expect(table).not.toContainText('GPT-5 · ReAct · v0.1')
 })
 
 test('a filter takes several values, each kept in the link', async ({ page }) => {

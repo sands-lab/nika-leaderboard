@@ -13,10 +13,16 @@ async function openWithLongNames(page: Page) {
   await page.route('**/data/index.json', async (route) => {
     const response = await route.fetch()
     const data = await response.json()
-    // The page opens on the latest release, so rename entries from it.
-    const versions: string[] = data.submissions.map((s: { benchmark_version: string }) => s.benchmark_version)
-    const latest = versions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)
-    const shown = data.submissions.filter((s: { benchmark_version: string }) => s.benchmark_version === latest)
+    // The page opens on the latest revision, so rename entries from it.
+    const revisions: string[] = data.submissions.map(
+      (s: { benchmark_revision?: string; benchmark_version: string }) =>
+        s.benchmark_revision ?? s.benchmark_version,
+    )
+    const latest = revisions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1)
+    const shown = data.submissions.filter(
+      (s: { benchmark_revision?: string; benchmark_version: string }) =>
+        (s.benchmark_revision ?? s.benchmark_version) === latest,
+    )
     LONG_NAMES.forEach(([model, effort], i) => {
       Object.assign(shown[i], { model, reasoning_effort: effort })
     })

@@ -64,6 +64,16 @@ class EntryNameTest(unittest.TestCase):
             [e["name"] for e in entries], ["M · ReAct · run 2", "M · ReAct · run 1"]
         )
 
+    def test_repeats_across_patches_in_same_revision_are_disambiguated(self):
+        entries = [
+            entry("0.2.0/early", "0.2.0", "M · ReAct", created_at="2026-10-01"),
+            entry("0.2.1/later", "0.2.1", "M · ReAct", created_at="2026-12-13"),
+        ]
+        disambiguate_names(entries)
+        self.assertEqual(
+            [e["name"] for e in entries], ["M · ReAct · run 1", "M · ReAct · run 2"]
+        )
+
 
     def test_reasoning_effort_follows_the_model_in_parentheses(self):
         summary = {

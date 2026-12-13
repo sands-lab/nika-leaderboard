@@ -24,6 +24,7 @@ import {
   seriesSymbol,
 } from '../lib/chartTheme'
 import { formatScore, loadSubmissionDetails } from '../lib/data'
+import { benchmarkRevision } from '../lib/metrics'
 import {
   BASIS_LABEL,
   catalogEntry,
@@ -217,7 +218,7 @@ export function ComparePage() {
   }, [pairwise, pairSort])
 
   const baseline = useMemo(
-    () => costBaseline(submissions, details.map((d) => d.benchmark_version)),
+    () => costBaseline(submissions, details.map((d) => benchmarkRevision(d))),
     [submissions, details],
   )
 

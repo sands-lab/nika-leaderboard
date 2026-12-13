@@ -412,6 +412,22 @@ def model_icon(
     return model_display(model, vendors, lobehub, vendor["id"] if vendor else None)
 
 
+def benchmark_revision(version: str) -> str:
+    """Return ``EDITION.REVISION`` from ``EDITION.REVISION.PATCH``."""
+    raw = str(version).strip()
+    parts = raw.split(".")
+    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+        return f"{parts[0]}.{parts[1]}"
+    return raw
+
+
+def _summary_revision(summary: dict[str, Any]) -> str:
+    rev = summary.get("benchmark_revision")
+    if rev and str(rev).strip():
+        return str(rev).strip()
+    return benchmark_revision(str(summary.get("benchmark_version") or ""))
+
+
 def package_id(version: str, dirname: str) -> str:
     return f"{version}/{dirname}"
 
@@ -538,6 +554,8 @@ def load_submission(
         "unverified" if reason is not None or not run.get("official") else "verified"
     )
 
+    full_version = str(bench.get("version") or version)
+    revision = str(bench.get("revision") or benchmark_revision(full_version))
     summary = {
         "id": pid,
         "dirname": dirname,
@@ -561,7 +579,8 @@ def load_submission(
         "tags": agent.get("tags") or [],
         "extra": agent.get("extra") or {},
         "reasoning_effort": reasoning_effort(run, agent.get("extra") or {}),
-        "benchmark_version": bench.get("version") or version,
+        "benchmark_version": full_version,
+        "benchmark_revision": revision,
         "split": bench.get("split"),
         "case_count": bench.get("case_count"),
         "n_trials": bench.get("n_trials"),
@@ -667,7 +686,7 @@ def rank_statistics(
     for s in summaries:
         s["rca_f1_ci"] = None
         s["beaten_by"] = []
-        groups[(s.get("benchmark_version"), s.get("split"))].append(s)
+        groups[(_summary_revision(s), s.get("split"))].append(s)
 
     for members in groups.values():
         tested = [s for s in members if scores.get(s["id"]) is not None]
@@ -761,7 +780,7 @@ def disambiguate_names(summaries: list[dict[str, Any]]) -> None:
     """
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for summary in summaries:
-        groups[(summary.get("benchmark_version") or "", summary["name"])].append(summary)
+        groups[(_summary_revision(summary), summary["name"])].append(summary)
     taken: dict[str, set[str]] = defaultdict(set)
     for version, name in groups:
         taken[version].add(name)
@@ -813,13 +832,24 @@ def build_leaderboard(
     _reset_dir(submissions_out)
     _reset_dir(catalog_out)
 
+    catalogs_by_revision: dict[str, dict[str, Any]] = {}
+    for ver in sorted(catalogs, key=_version_sort_key):
+        cat = catalogs[ver]
+        if cat.get("cases") or cat.get("by_scenario_problem"):
+            catalogs_by_revision[benchmark_revision(ver)] = cat
+
     details: dict[str, dict[str, Any]] = {}
     for version_dir in sorted(submissions_root.iterdir()):
         if not version_dir.is_dir() or version_dir.name.startswith("."):
             continue
         version = version_dir.name
         versions.add(version)
-        catalog = catalogs.get(version) or {}
+        raw_catalog = catalogs.get(version) or {}
+        catalog = (
+            raw_catalog
+            if (raw_catalog.get("by_scenario_problem") or raw_catalog.get("cases"))
+            else catalogs_by_revision.get(benchmark_revision(version)) or {}
+        )
         lookup = catalog.get("by_scenario_problem") or {}
         published = published_trajectories(version) if check_trajectories else None
 
@@ -860,7 +890,7 @@ def build_leaderboard(
 
     summaries.sort(
         key=lambda s: (
-            s.get("benchmark_version") or "",
+            _summary_revision(s),
             s["rank"],
             -(s.get("mean_rca_f1") or 0.0),
             s.get("name") or "",
@@ -868,33 +898,37 @@ def build_leaderboard(
         )
     )
 
-    # Copy catalogs into public data
+    # Copy catalogs into public data (both per-version and per-revision).
+    def _public_catalog(label: str, catalog: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "version": label,
+            "by_scenario_problem": catalog.get("by_scenario_problem") or {},
+            "categories": catalog.get("categories") or [],
+            "problems": catalog.get("problems") or [],
+            "cases": [
+                {
+                    "scenario": c["scenario"],
+                    "problem": c["problem"],
+                    "topo_size": c["topo_size"],
+                    "root_cause_category": c["root_cause_category"],
+                    "split": c["split"],
+                }
+                for c in catalog.get("cases") or []
+            ],
+        }
+
     for version, catalog in catalogs.items():
-        write_json(
-            catalog_out / f"{version}.json",
-            {
-                "version": version,
-                "by_scenario_problem": catalog.get("by_scenario_problem") or {},
-                "categories": catalog.get("categories") or [],
-                "problems": catalog.get("problems") or [],
-                "cases": [
-                    {
-                        "scenario": c["scenario"],
-                        "problem": c["problem"],
-                        "topo_size": c["topo_size"],
-                        "root_cause_category": c["root_cause_category"],
-                        "split": c["split"],
-                    }
-                    for c in catalog.get("cases") or []
-                ],
-            },
-        )
+        write_json(catalog_out / f"{version}.json", _public_catalog(version, catalog))
+    for rev, catalog in catalogs_by_revision.items():
+        write_json(catalog_out / f"{rev}.json", _public_catalog(rev, catalog))
+
+    revisions = sorted({benchmark_revision(v) for v in versions}, key=_version_sort_key)
 
     write_json(out_dir / "index.json", {"submissions": summaries})
     write_json(
         out_dir / "meta.json",
         {
-            "versions": sorted(versions, key=_version_sort_key),
+            "versions": revisions,
             "filters": {
                 "framework": unique_sorted(frameworks),
                 "llm_provider": sorted(vendors, key=lambda v: str(vendors[v]["label"]).lower()),

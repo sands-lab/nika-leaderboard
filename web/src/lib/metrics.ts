@@ -149,17 +149,33 @@ export function scoreRange(values: Array<number | null | undefined>): ScoreRange
   return { min: Math.min(...present), max: Math.max(...present) }
 }
 
+/** Return `EDITION.REVISION` from `EDITION.REVISION.PATCH` (e.g. `0.2.1` → `0.2`). */
+export function parseBenchmarkRevision(version: string): string {
+  const parts = version.trim().split('.')
+  if (parts.length >= 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+    return `${parts[0]}.${parts[1]}`
+  }
+  return version.trim()
+}
+
+/** Benchmark revision shown on the leaderboard for an entry. */
+export function benchmarkRevision(
+  s: Pick<SubmissionSummary, 'benchmark_version' | 'benchmark_revision'>,
+): string {
+  return s.benchmark_revision?.trim() || parseBenchmarkRevision(s.benchmark_version)
+}
+
 /**
- * Labels are unique within a release, so a view spanning releases can repeat
- * one. Those repeats, and only those, gain the release as a final qualifier;
- * a single-release view keeps every label as generated.
+ * Labels are unique within a benchmark revision, so a view spanning revisions
+ * can repeat one. Those repeats, and only those, gain the revision as a final
+ * qualifier; a single-revision view keeps every label as generated.
  */
 export function qualifyNames(rows: SubmissionSummary[]): SubmissionSummary[] {
   const counts = new Map<string, number>()
   for (const s of rows) counts.set(s.name, (counts.get(s.name) ?? 0) + 1)
   return rows.map((s) =>
     (counts.get(s.name) ?? 0) > 1
-      ? { ...s, base_name: s.name, name: `${s.name} · v${s.benchmark_version}` }
+      ? { ...s, base_name: s.name, name: `${s.name} · v${benchmarkRevision(s)}` }
       : s,
   )
 }
@@ -208,8 +224,10 @@ export function applyFilters(
   filters: FilterState,
 ): SubmissionSummary[] {
   const q = filters.query.trim().toLowerCase()
+  const wantedRevision =
+    filters.version === 'all' ? null : parseBenchmarkRevision(filters.version)
   return rows.filter((s) => {
-    if (filters.version !== 'all' && s.benchmark_version !== filters.version) {
+    if (wantedRevision !== null && benchmarkRevision(s) !== wantedRevision) {
       return false
     }
     // Values within one facet are alternatives; facets narrow each other.
@@ -263,7 +281,7 @@ export function withRanks(rows: SubmissionSummary[]): SubmissionSummary[] {
   const visible = new Set(rows.map((s) => s.id))
   const groups = new Map<string, SubmissionSummary[]>()
   for (const s of rows) {
-    const key = `${s.benchmark_version}\0${s.split ?? ''}`
+    const key = `${benchmarkRevision(s)}\0${s.split ?? ''}`
     const list = groups.get(key)
     if (list) list.push(s)
     else groups.set(key, [s])
@@ -284,8 +302,10 @@ export function withRanks(rows: SubmissionSummary[]): SubmissionSummary[] {
     rank: rankById.get(s.id) ?? 1,
   }))
   return ranked.sort((a, b) => {
-    if (a.benchmark_version !== b.benchmark_version) {
-      return b.benchmark_version.localeCompare(a.benchmark_version, undefined, {
+    const ar = benchmarkRevision(a)
+    const br = benchmarkRevision(b)
+    if (ar !== br) {
+      return br.localeCompare(ar, undefined, {
         numeric: true,
       })
     }
@@ -299,9 +319,10 @@ export function withRanks(rows: SubmissionSummary[]): SubmissionSummary[] {
 
 /** How many visible rows share this row's rank (ties are ex aequo). */
 export function tieCount(rows: SubmissionSummary[], s: SubmissionSummary): number {
+  const rev = benchmarkRevision(s)
   return rows.filter(
     (o) =>
-      o.benchmark_version === s.benchmark_version &&
+      benchmarkRevision(o) === rev &&
       o.split === s.split &&
       o.rank === s.rank,
   ).length
@@ -323,7 +344,8 @@ export function exportCsv(
   const columns: [string, (s: SubmissionSummary) => unknown][] = [
     ['rank', (s) => s.rank],
     ['tied', (s) => (s.rca_f1_ci && tieCount(rows, s) > 1 ? 'yes' : 'no')],
-    ['release', (s) => s.benchmark_version],
+    ['release', (s) => benchmarkRevision(s)],
+    ['release_version', (s) => s.benchmark_version],
     ['model', (s) => (s.model && s.reasoning_effort ? `${s.model} (${s.reasoning_effort})` : s.model)],
     ['verified', (s) => ((s.verification_status ? s.verification_status === 'verified' : s.official) ? 'yes' : 'no')],
     ['model_released', (s) => modelReleaseDate(modelKey(s))?.toISOString().slice(0, 10)],

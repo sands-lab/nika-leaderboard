@@ -6,6 +6,7 @@ import { CHART_TEXT, seriesColor } from '../lib/chartTheme'
 import { familyColor, familyPalette, inferModelFamily } from '../lib/insights'
 import { formatCount, formatPct, formatScore } from '../lib/data'
 import { useLeaderboardData } from '../lib/LeaderboardDataContext'
+import { benchmarkRevision } from '../lib/metrics'
 import { modelReleaseDate } from '../lib/modelMeta'
 import {
   formatUsd,
@@ -37,7 +38,7 @@ const ANALYZE_ACCESSORS: Record<
   (s: SubmissionSummary) => unknown
 > = {
   name: (s) => s.name,
-  release: (s) => s.benchmark_version,
+  release: (s) => benchmarkRevision(s),
   split: (s) => s.split,
   model: (s) => s.model,
   rca: (s) => s.mean_rca_f1,
@@ -218,7 +219,7 @@ export function AnalyzePage() {
     [scoped, sort],
   )
   const versions = useMemo(
-    () => [...new Set(scoped.map((r) => r.benchmark_version))].sort(),
+    () => [...new Set(scoped.map((r) => benchmarkRevision(r)))].sort(),
     [scoped],
   )
 
@@ -363,9 +364,10 @@ export function AnalyzePage() {
   const byVersionOption = useMemo((): EChartsOption => {
     const groups = new Map<string, number[]>()
     for (const r of scoped) {
-      const list = groups.get(r.benchmark_version) || []
+      const rev = benchmarkRevision(r)
+      const list = groups.get(rev) || []
       list.push(r.mean_rca_f1 ?? 0)
-      groups.set(r.benchmark_version, list)
+      groups.set(rev, list)
     }
     const labels = [...groups.keys()].sort()
     return {
@@ -393,9 +395,10 @@ export function AnalyzePage() {
       // The unqualified label, so one system lines up across releases.
       const stem = r.base_name ?? r.name
       const m = byName.get(stem) || new Map<string, number>()
-      const prev = m.get(r.benchmark_version)
+      const rev = benchmarkRevision(r)
+      const prev = m.get(rev)
       const score = r.mean_rca_f1 ?? 0
-      m.set(r.benchmark_version, prev == null ? score : Math.max(prev, score))
+      m.set(rev, prev == null ? score : Math.max(prev, score))
       byName.set(stem, m)
     }
     // Reverse alphabetical, so the list reads A-Z top-down on the category axis.
@@ -607,7 +610,7 @@ export function AnalyzePage() {
             {sortedRows.map((s) => (
               <tr key={s.id}>
                 <td>{s.name}</td>
-                <td>{s.benchmark_version}</td>
+                <td>{benchmarkRevision(s)}</td>
                 <td>{s.split}</td>
                 <td>{s.model}</td>
                 <td className="num">{formatScore(s.mean_rca_f1)}</td>

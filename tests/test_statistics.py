@@ -50,6 +50,44 @@ class RankingStatisticsTest(unittest.TestCase):
         self.assertEqual(by_id["c"]["beaten_by"], ["a", "b"])
         self.assertEqual(by_id["d"]["beaten_by"], ["a", "b", "c"])
 
+    def test_patch_releases_share_ranking_group_within_revision(self):
+        entries = [
+            {
+                "id": "0.2.0/a",
+                "benchmark_version": "0.2.0",
+                "benchmark_revision": "0.2",
+                "split": "test",
+                "mean_rca_f1": 0.9,
+            },
+            {
+                "id": "0.2.1/b",
+                "benchmark_version": "0.2.1",
+                "benchmark_revision": "0.2",
+                "split": "test",
+                "mean_rca_f1": 0.4,
+            },
+            {
+                "id": "0.1.0/c",
+                "benchmark_version": "0.1.0",
+                "benchmark_revision": "0.1",
+                "split": "test",
+                "mean_rca_f1": 0.2,
+            },
+        ]
+        scores = {
+            "0.2.0/a": {"t1": 1.0, "t2": 0.8},
+            "0.2.1/b": {"t1": 0.5, "t2": 0.3},
+            "0.1.0/c": {"t1": 0.2, "t2": 0.2},
+        }
+        rank_statistics(entries, scores)
+        by_id = {e["id"]: e for e in entries}
+        self.assertEqual(by_id["0.2.0/a"]["rank"], 1)
+        self.assertEqual(by_id["0.2.1/b"]["rank"], 2)
+        self.assertEqual(by_id["0.2.1/b"]["beaten_by"], ["0.2.0/a"])
+        # Different revision stays independent.
+        self.assertEqual(by_id["0.1.0/c"]["rank"], 1)
+        self.assertEqual(by_id["0.1.0/c"]["beaten_by"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

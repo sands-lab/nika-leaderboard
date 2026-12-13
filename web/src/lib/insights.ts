@@ -1,4 +1,5 @@
 import { CHART_MUTED, SERIES_COLORS } from './chartTheme'
+import { benchmarkRevision } from './metrics'
 
 /**
  * Known families, matched in order so the more specific name wins: GPT-OSS
@@ -44,9 +45,13 @@ export function inferModelFamily(model: string | null | undefined): string {
  * per-point labels still name it.
  */
 export function familyPalette(
-  entries: Array<{ model: string | null | undefined; benchmark_version: string }>,
+  entries: Array<{
+    model: string | null | undefined
+    benchmark_version: string
+    benchmark_revision?: string
+  }>,
 ): Map<string, string> {
-  const versions = [...new Set(entries.map((e) => e.benchmark_version))].sort((a, b) =>
+  const versions = [...new Set(entries.map((e) => benchmarkRevision(e)))].sort((a, b) =>
     a.localeCompare(b, undefined, { numeric: true }),
   )
   const newest = versions[versions.length - 1]
@@ -55,7 +60,7 @@ export function familyPalette(
   for (const e of entries) {
     const f = inferModelFamily(e.model)
     counts.set(f, (counts.get(f) ?? 0) + 1)
-    if (e.benchmark_version === newest) recent.set(f, (recent.get(f) ?? 0) + 1)
+    if (benchmarkRevision(e) === newest) recent.set(f, (recent.get(f) ?? 0) + 1)
   }
   const order = [...counts.keys()]
     .filter((f) => f !== 'Other')

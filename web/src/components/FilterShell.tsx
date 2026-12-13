@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FiltersBar } from './FiltersBar'
 import { useLeaderboardData } from '../lib/LeaderboardDataContext'
+import { benchmarkRevision } from '../lib/metrics'
 
 function useNarrowViewport(query = '(max-width: 800px)') {
   const [narrow, setNarrow] = useState(() =>
@@ -34,7 +35,7 @@ export function FilterShell() {
   if (loading || error || !meta) return null
 
   const versionsWithData = new Set(
-    submissions.map((s) => s.benchmark_version).filter(Boolean),
+    submissions.map((s) => benchmarkRevision(s)).filter(Boolean),
   )
 
   return (
