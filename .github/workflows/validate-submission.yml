@@ -35,12 +35,15 @@ jobs:
       audit_matrix: ${{ steps.discover.outputs.audit_matrix }}
       audit_packages: ${{ steps.discover.outputs.audit_packages }}
       unverified_packages: ${{ steps.discover.outputs.unverified_packages }}
+      missing_trajectories: ${{ steps.discover.outputs.missing_trajectories }}
       scores_ref: ${{ steps.discover.outputs.scores_ref }}
       pr_number: ${{ steps.discover.outputs.pr_number }}
     steps:
       - name: Discover entry packages without executing PR code
         id: discover
         uses: actions/github-script@v7
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         with:
           script: |
             const number = context.payload.pull_request?.number || Number(context.payload.inputs?.pull_request);
@@ -67,7 +70,58 @@ jobs:
               if (!review || typeof review.reason !== 'string' || !review.reason.trim()) throw new Error('An unverified entry requires a reason.');
               return true;
             });
+            // An entry without paired trajectories gets scores-only validation and
+            // is shown as unverified. `nika leaderboard submit` opens the Hub PR
+            // after the GitHub PR, so wait up to 10 minutes for it.
+            const dataset = 'nika-bench/nika-trajectories';
+            const headers = process.env.HF_TOKEN ? {Authorization: `Bearer ${process.env.HF_TOKEN}`} : {};
+            const hub = async url => {
+              const response = await fetch(url, {headers});
+              if (response.status === 404) return null;
+              if (!response.ok) throw new Error(`Hugging Face returned ${response.status} for ${url}`);
+              return response.json();
+            };
+            const relpath = async package => {
+              try {
+                const {data} = await github.rest.repos.getContent({...context.repo, path: package + '/results/identity.yaml', ref: pr.head.sha});
+                const text = Buffer.from(data.content, 'base64').toString('utf8');
+                const rel = text.match(/^trajectories_relpath:[ \t]*['"]?([^'"\s]+)['"]?[ \t]*$/m)?.[1];
+                return /^trajectories\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(rel || '') ? rel : null;
+              } catch (error) {
+                if (error.status === 404) return null;
+                throw error;
+              }
+            };
+            const uploaded = async rel => {
+              const tree = await hub(`https://huggingface.co/api/datasets/${dataset}/tree/main/${rel}`);
+              if (Array.isArray(tree) && tree.length) return true;
+              for (let page = 0; ; page++) {
+                const result = await hub(`https://huggingface.co/api/datasets/${dataset}/discussions?type=pull_request&status=open&p=${page}`);
+                const discussions = result?.discussions || [];
+                if (discussions.some(d => d.isPullRequest && d.title.trim().split(/\s+/).at(-1) === rel)) return true;
+                if (!discussions.length || result.start + discussions.length >= result.count) return false;
+              }
+            };
+            let pending = [];
+            for (const package of packages.filter(package => !unverifiedPackages.includes(package))) {
+              const rel = await relpath(package);
+              if (rel) pending.push({package, rel});
+            }
+            const declared = pending.map(entry => entry.package);
+            const deadline = Date.now() + Number(process.env.TRAJECTORY_WAIT_MS ?? 600000);
+            while (true) {
+              const found = [];
+              for (const entry of pending) if (await uploaded(entry.rel)) found.push(entry);
+              pending = pending.filter(entry => !found.includes(entry));
+              if (!pending.length || Date.now() >= deadline) break;
+              core.info('Waiting for paired trajectories: ' + pending.map(entry => entry.rel).join(', '));
+              await new Promise(resolve => setTimeout(resolve, 30000));
+            }
+            const missing = packages.filter(package => !unverifiedPackages.includes(package) &&
+              (!declared.includes(package) || pending.some(entry => entry.package === package)));
+            unverifiedPackages.push(...missing);
             const auditPackages = packages.filter(package => !unverifiedPackages.includes(package));
+            core.setOutput('missing_trajectories', missing.join('\n'));
             core.setOutput('audit_packages', auditPackages.join('\n'));
             core.setOutput('unverified_packages', unverifiedPackages.join('\n'));
             core.setOutput('scores_ref', pr.head.sha);
@@ -169,6 +223,7 @@ jobs:
           DISCOVERY: ${{ needs.changes.result }}
           AUDIT_PACKAGES: ${{ needs.changes.outputs.audit_packages }}
           UNVERIFIED_PACKAGES: ${{ needs.changes.outputs.unverified_packages }}
+          MISSING_TRAJECTORIES: ${{ needs.changes.outputs.missing_trajectories }}
           UNVERIFIED_RESULT: ${{ needs.unverified-scores.result }}
           AUDIT_RESULT: ${{ needs.trajectory-audit.result }}
         with:
@@ -176,9 +231,13 @@ jobs:
             const number = context.payload.pull_request?.number || Number(context.payload.inputs?.pull_request);
             const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: number});
             const passed = process.env.DISCOVERY === 'success' && (!process.env.AUDIT_PACKAGES || (process.env.AUDIT_RESULT === 'success' && process.env.AUDIT_REPORT === 'success')) && (!process.env.UNVERIFIED_PACKAGES || process.env.UNVERIFIED_RESULT === 'success');
-            const summary = process.env.UNVERIFIED_PACKAGES
+            const missing = process.env.MISSING_TRAJECTORIES ? process.env.MISSING_TRAJECTORIES.trim().split('\n') : [];
+            const summary = (process.env.UNVERIFIED_PACKAGES
               ? 'Unverified entries require scores-package validation against published manifests. Trajectories and self-reported claims were not audited. Other entries require paired-package validation and model review.'
-              : 'Paired-package validation and model review must complete before accepting an entry.';
+              : 'Paired-package validation and model review must complete before accepting an entry.') +
+              (missing.length ? '\n\nNo paired trajectories on Hugging Face, so these entries will be shown as unverified: ' +
+                missing.map(package => '`' + package + '`').join(', ') +
+                '. To have them audited, upload the trajectories and push to this PR or close and reopen it.' : '');
             await github.rest.checks.create({...context.repo, name: 'validate', head_sha: process.env.SCORES_REF || pr.head.sha,
               status: 'completed', conclusion: passed ? 'success' : 'failure',
               details_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,

@@ -10,6 +10,8 @@ import random
 from datetime import datetime, timezone
 import re
 import sys
+import urllib.error
+import urllib.request
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -414,12 +416,39 @@ def package_id(version: str, dirname: str) -> str:
     return f"{version}/{dirname}"
 
 
+TRAJECTORIES_DATASET = "nika-bench/nika-trajectories"
+NO_TRAJECTORIES_REASON = "Trajectories were not provided."
+
+
+def published_trajectories(version: str) -> set[str]:
+    """Trajectory folders on the dataset's main branch for one release."""
+    url: str | None = (
+        f"https://huggingface.co/api/datasets/{TRAJECTORIES_DATASET}"
+        f"/tree/main/trajectories/{version}"
+    )
+    folders: set[str] = set()
+    while url:
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                entries = json.load(response)
+                link = response.headers.get("Link") or ""
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return folders
+            raise
+        folders.update(e["path"] for e in entries if e.get("type") == "directory")
+        match = re.search(r'<([^>]+)>;\s*rel="next"', link)
+        url = match.group(1) if match else None
+    return folders
+
+
 def load_submission(
     package_dir: Path,
     version: str,
     catalog_lookup: dict[str, dict[str, Any]],
     *,
     repo_root: Path,
+    published: set[str] | None = None,
     problem_domains: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     metadata = load_yaml(package_dir / "metadata.yaml")
@@ -457,9 +486,6 @@ def load_submission(
         or not review["reason"].strip()
     ):
         raise ValueError(f"Unverified entry {pid} requires a reason")
-    verification_status = (
-        "unverified" if review is not None or not run.get("official") else "verified"
-    )
 
     n_expected = int(metrics.get("n_trials_expected") or 0) or len(trials)
     raw_n_success = metrics.get("n_success")
@@ -497,6 +523,20 @@ def load_submission(
             "https://huggingface.co/datasets/nika-bench/nika-trajectories/"
             f"tree/main/{traj_rel.strip().strip('/')}"
         )
+    # With the published folders known, an entry without them is unverified.
+    reason = review["reason"] if review else None
+    folder = traj_rel.strip().strip("/") if isinstance(traj_rel, str) else None
+    if (
+        published is not None
+        and review is None
+        and run.get("official")
+        and folder not in published
+    ):
+        reason = NO_TRAJECTORIES_REASON
+        trajectories_url = None
+    verification_status = (
+        "unverified" if reason is not None or not run.get("official") else "verified"
+    )
 
     summary = {
         "id": pid,
@@ -549,7 +589,7 @@ def load_submission(
         "run_id": run.get("run_id"),
         "official": run.get("official"),
         "verification_status": verification_status,
-        "verification_reason": review["reason"] if review else None,
+        "verification_reason": reason,
         "nika_git_commit": run.get("nika_git_commit"),
     }
 
@@ -752,6 +792,8 @@ def build_leaderboard(
     repo_root: Path,
     catalogs: dict[str, dict[str, Any]],
     out_dir: Path,
+    *,
+    check_trajectories: bool = False,
 ) -> None:
     submissions_root = repo_root / "submissions"
     summaries: list[dict[str, Any]] = []
@@ -779,6 +821,7 @@ def build_leaderboard(
         versions.add(version)
         catalog = catalogs.get(version) or {}
         lookup = catalog.get("by_scenario_problem") or {}
+        published = published_trajectories(version) if check_trajectories else None
 
         for package_dir in sorted(version_dir.iterdir()):
             if not package_dir.is_dir():
@@ -791,6 +834,7 @@ def build_leaderboard(
                 lookup,
                 repo_root=repo_root,
                 problem_domains=catalog.get("problem_domains"),
+                published=published,
             )
             summaries.append(summary)
             scores[summary["id"]] = case_scores(detail)
@@ -906,6 +950,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Use existing catalog/*.json only; do not read NIKA release YAML",
     )
+    parser.add_argument(
+        "--check-trajectories",
+        action="store_true",
+        help="Mark entries without trajectories on Hugging Face main as unverified",
+    )
     args = parser.parse_args(argv)
 
     repo_root: Path = args.repo_root.resolve()
@@ -962,7 +1011,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             catalogs[version] = {"by_scenario_problem": {}, "cases": []}
 
-    build_leaderboard(repo_root, catalogs, out_dir)
+    build_leaderboard(
+        repo_root, catalogs, out_dir, check_trajectories=args.check_trajectories
+    )
 
     pricing_path = catalog_dir / "pricing.json"
     if pricing_path.exists():
