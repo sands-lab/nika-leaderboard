@@ -1,0 +1,32 @@
+{
+  "conditional_mean_detection_score": 0.9725490196078431,
+  "conditional_mean_localization_f1": 0.9540615686274511,
+  "conditional_mean_rca_f1": 0.9411764705882353,
+  "fault_mean_localization_f1": 0.9573934210526316,
+  "fault_mean_rca_f1": 0.9429824561403509,
+  "healthy_mean_detection_score": 0.9259259259259259,
+  "mean_detection_score": 0.9725490196078431,
+  "mean_localization_f1": 0.9540615686274511,
+  "mean_rca_f1": 0.9411764705882353,
+  "n_agent_failed": 0,
+  "n_success": 255,
+  "n_trials_expected": 255,
+  "n_trials_present": 255,
+  "primary_metric": "rca_f1",
+  "status_counts": {
+    "grading_error": 0,
+    "infra_error": 0,
+    "no_submission": 0,
+    "scored": 255
+  },
+  "steps_totals": {
+    "steps": 17274,
+    "tool_calls": 654006,
+    "tool_errors": 124
+  },
+  "submission_rate": 1.0,
+  "token_totals": {
+    "in_tokens": 844375155,
+    "out_tokens": 35603215
+  }
+}
