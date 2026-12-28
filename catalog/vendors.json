@@ -20,5 +20,11 @@
   },
   "ornith-ai": {
     "label": "Ornith.ai"
+  },
+  "veneta-ai": {
+    "label": "VENETA",
+    "icon": "veneta.png",
+    "models": ["VENETA Yuhwa 1.0 Enterprise Max (proprietary)"],
+    "note": "Proprietary on-premises model with no public weights or hosted provider. Official icon from https://veneta.ai/img/apple-touch-icon.png."
   }
 }
