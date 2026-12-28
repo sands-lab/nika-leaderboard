@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.build_leaderboard_data import rank_statistics
+from scripts.build_leaderboard_data import align_tasks, rank_statistics
 
 
 class RankingStatisticsTest(unittest.TestCase):
@@ -15,9 +15,9 @@ class RankingStatisticsTest(unittest.TestCase):
             for name in ("original", "paired", "revised")
         ]
         scores = {
-            "original": {"a": 0.0, "b": 1.0},
-            "paired": {"a": 0.0, "b": 1.0},
-            "revised": {"a": 0.0, "c": 1.0},
+            "original": {("a", "lab", "x"): 0.0, ("b", "lab", "y"): 1.0},
+            "paired": {("a", "lab", "x"): 0.0, ("b", "lab", "y"): 1.0},
+            "revised": {("a", "lab", "x"): 0.0, ("c", "lab", "y"): 1.0},
         }
         rank_statistics(entries, scores)
         for entry in entries:
@@ -28,6 +28,32 @@ class RankingStatisticsTest(unittest.TestCase):
         entries.reverse()
         rank_statistics(entries, scores)
         self.assertEqual(first, {e["id"]: e["rca_f1_ci"] for e in entries})
+
+    def test_corrected_tasks_are_compared_with_their_counterparts(self):
+        reference = [("a1", "lab", "x"), ("b1", "lab", "y"), ("b2", "lab", "y"),
+                     ("c1", "lab", "z"), ("d1", "lab", "w")]
+        revised = [("b2", "lab", "y"), ("a2", "lab", "x"), ("e1", "lab", "v"),
+                   ("c2", "campus", "z"), ("b3", "lab", "y")]
+        self.assertEqual(
+            [task[0] for task in align_tasks(reference, revised)],
+            ["a2", "b3", "b2", "c2", "e1"],
+        )
+
+    def test_small_lead_across_task_corrections_is_a_tie(self):
+        def entry(name, key, lead):
+            values = [i % 2 for i in range(40)]
+            values[0] += lead
+            tasks = {(f"{key}{i}", "lab", f"p{i}"): v for i, v in enumerate(values)}
+            return {
+                "id": name, "benchmark_version": "0.2.0", "split": "test",
+                "mean_rca_f1": sum(values) / 40,
+            }, tasks
+
+        ahead, ahead_tasks = entry("ahead", "old", 0.5)
+        behind, behind_tasks = entry("behind", "new", 0.0)
+        rank_statistics([ahead, behind], {"ahead": ahead_tasks, "behind": behind_tasks})
+        self.assertGreater(ahead["mean_rca_f1"], behind["mean_rca_f1"])
+        self.assertEqual((ahead["rank"], behind["rank"]), (1, 1))
 
     def test_tied_ranks_stay_consecutive(self):
         entries = [

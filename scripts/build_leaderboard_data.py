@@ -12,7 +12,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -629,19 +629,44 @@ BOOTSTRAP_SEED = 0
 CONFIDENCE = 0.95
 
 
-def case_scores(detail: dict[str, Any]) -> dict[str, float] | None:
-    """Per-case mean RCA F1 (missing trials count 0); None without full trials."""
+# A task as (case_key, scenario, problem).
+Task = tuple[str, str, str]
+
+
+def case_scores(detail: dict[str, Any]) -> dict[Task, float] | None:
+    """Per-task mean RCA F1 (missing trials count 0); None without full trials."""
     n_trials = detail.get("n_trials")
     case_count = detail.get("case_count")
     trials = detail.get("trials") or []
     if not n_trials or not case_count or not trials:
         return None
-    totals: dict[str, float] = defaultdict(float)
+    totals: dict[Task, float] = defaultdict(float)
     for t in trials:
-        totals[str(t.get("case_key"))] += float(t.get("rca_f1") or 0.0)
+        task = (str(t.get("case_key")), str(t.get("scenario")), str(t.get("problem")))
+        totals[task] += float(t.get("rca_f1") or 0.0)
     if len(totals) != int(case_count):
         return None
     return {key: total / int(n_trials) for key, total in totals.items()}
+
+
+def align_tasks(reference: list[Task], tasks: list[Task]) -> list[Task]:
+    """Order ``tasks`` so that each lines up with its counterpart in ``reference``.
+
+    A task corrected within a release keeps its scenario and problem but gets a
+    new ``case_key``. Match by key first, then by scenario and problem, then by
+    problem, and pair whatever remains in order.
+    """
+    aligned: dict[Task, Task] = {}
+    left = sorted(tasks)
+    for name in (lambda t: t[0], lambda t: t[1:], lambda t: t[2], lambda t: None):
+        for ref in reference:
+            if ref in aligned:
+                continue
+            match = next((t for t in left if name(t) == name(ref)), None)
+            if match is not None:
+                aligned[ref] = match
+                left.remove(match)
+    return [aligned[ref] for ref in reference]
 
 
 def _percentile(sorted_values: list[float], q: float) -> float:
@@ -653,7 +678,7 @@ def _percentile(sorted_values: list[float], q: float) -> float:
 
 def rank_statistics(
     summaries: list[dict[str, Any]],
-    scores: dict[str, dict[str, float] | None],
+    scores: dict[str, dict[Task, float] | None],
 ) -> None:
     """Annotate summaries with bootstrap CIs, ``beaten_by`` and consecutive ranks.
 
@@ -671,13 +696,21 @@ def rank_statistics(
 
     for members in groups.values():
         tested = [s for s in members if scores.get(s["id"]) is not None]
-        cohorts: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+        cohorts: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for entry in tested:
-            cohorts[tuple(sorted(scores[entry["id"]]))].append(entry)
-        diffs: dict[tuple[str, str], list[float]] = {}
-        for case_keys, tested in cohorts.items():
-            vectors = {s["id"]: [scores[s["id"]][k] for k in case_keys] for s in tested}
-            n = len(case_keys)
+            cohorts[len(scores[entry["id"]])].append(entry)
+        # Lower confidence bound of each paired difference in mean RCA F1.
+        lead: dict[tuple[str, str], float] = {}
+        for n, tested in cohorts.items():
+            task_sets = Counter(tuple(sorted(scores[s["id"]])) for s in tested)
+            reference = list(min(task_sets, key=lambda k: (-task_sets[k], k)))
+            vectors = {
+                s["id"]: [
+                    scores[s["id"]][task]
+                    for task in align_tasks(reference, list(scores[s["id"]]))
+                ]
+                for s in tested
+            }
             rng = random.Random(BOOTSTRAP_SEED)
             means: dict[str, list[float]] = {sid: [] for sid in vectors}
             for _ in range(BOOTSTRAP_RESAMPLES):
@@ -693,16 +726,17 @@ def rank_statistics(
             for a in tested:
                 for b in tested:
                     if a is not b:
-                        diffs[(a["id"], b["id"])] = sorted(
+                        diff = sorted(
                             x - y for x, y in zip(means[a["id"]], means[b["id"]])
                         )
+                        lead[(a["id"], b["id"])] = _percentile(diff, alpha)
 
         for s in members:
             for other in members:
                 if other is s:
                     continue
-                if (other["id"], s["id"]) in diffs:
-                    better = _percentile(diffs[(other["id"], s["id"])], alpha) > 0
+                if (other["id"], s["id"]) in lead:
+                    better = lead[(other["id"], s["id"])] > 0
                 else:
                     better = (other.get("mean_rca_f1") or 0.0) > (
                         s.get("mean_rca_f1") or 0.0
@@ -797,7 +831,7 @@ def build_leaderboard(
 ) -> None:
     submissions_root = repo_root / "submissions"
     summaries: list[dict[str, Any]] = []
-    scores: dict[str, dict[str, float] | None] = {}
+    scores: dict[str, dict[Task, float] | None] = {}
     versions: set[str] = set(catalogs)
 
     frameworks: set[str] = set()
