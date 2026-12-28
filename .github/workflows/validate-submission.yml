@@ -35,6 +35,7 @@ jobs:
       audit_matrix: ${{ steps.discover.outputs.audit_matrix }}
       audit_packages: ${{ steps.discover.outputs.audit_packages }}
       unverified_packages: ${{ steps.discover.outputs.unverified_packages }}
+      release_commits: ${{ steps.discover.outputs.release_commits }}
       missing_trajectories: ${{ steps.discover.outputs.missing_trajectories }}
       scores_ref: ${{ steps.discover.outputs.scores_ref }}
       pr_number: ${{ steps.discover.outputs.pr_number }}
@@ -68,6 +69,7 @@ jobs:
               const review = unverified[package.slice('submissions/'.length)];
               if (review === undefined) return false;
               if (!review || typeof review.reason !== 'string' || !review.reason.trim()) throw new Error('An unverified entry requires a reason.');
+              if (review.release_commit !== undefined && !/^[0-9a-f]{40}$/.test(review.release_commit)) throw new Error('release_commit must be a full commit SHA.');
               return true;
             });
             // An entry without paired trajectories gets scores-only validation and
@@ -124,6 +126,9 @@ jobs:
             core.setOutput('missing_trajectories', missing.join('\n'));
             core.setOutput('audit_packages', auditPackages.join('\n'));
             core.setOutput('unverified_packages', unverifiedPackages.join('\n'));
+            core.setOutput('release_commits', unverifiedPackages
+              .map(package => [package, unverified[package.slice('submissions/'.length)]?.release_commit])
+              .filter(([, commit]) => commit).map(entry => entry.join(' ')).join('\n'));
             core.setOutput('scores_ref', pr.head.sha);
             core.setOutput('pr_number', number);
             core.setOutput('packages', packages.join('\n'));
@@ -141,6 +146,8 @@ jobs:
           repository: sands-lab/nika
           ref: ${{ vars.NIKA_REF || 'dev' }}
           path: nika
+          # Releases pin engine commits that a shallow checkout lacks.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
@@ -156,17 +163,25 @@ jobs:
       - name: Validate scores against the published release manifests
         env:
           PACKAGES: ${{ needs.changes.outputs.unverified_packages }}
+          RELEASE_COMMITS: ${{ needs.changes.outputs.release_commits }}
         shell: bash
         run: |
           set -euo pipefail
-          # Keep validator code current and read published 0.2.0 task identities.
-          RELEASE_REF=ac4422d8a4a03be2b905e28edf72993d467e1b81
-          git -C nika fetch --depth 1 origin "$RELEASE_REF"
-          git -C nika restore --source "$RELEASE_REF" -- benchmark/releases/0.2.0
           uv sync --project nika --no-dev
           while IFS= read -r package; do
             [[ -z "$package" ]] && continue
-            nika/.venv/bin/nika leaderboard validate "$GITHUB_WORKSPACE/scores/$package"
+            commit=$(awk -v package="$package" '$1 == package { print $2 }' <<< "$RELEASE_COMMITS")
+            if [[ -n "$commit" ]]; then
+              # A maintainer accepted this run of an earlier copy of the release.
+              grep -qx "  nika_git_commit: $commit" "scores/$package/results/identity.yaml" ||
+                { echo "::error::$package was not run at $commit."; exit 1; }
+              release="benchmark/releases/$(cut -d/ -f2 <<< "$package")"
+              git -C nika restore --source "$commit" -- "$release"
+              nika/.venv/bin/nika leaderboard validate --release-source local "$GITHUB_WORKSPACE/scores/$package"
+              git -C nika restore -- "$release"
+            else
+              nika/.venv/bin/nika leaderboard validate "$GITHUB_WORKSPACE/scores/$package"
+            fi
             printf -- '- Unverified: `%s`. Scores package validated; trajectories not audited.\n' "$package" >> "$GITHUB_STEP_SUMMARY"
           done <<< "$PACKAGES"
 
