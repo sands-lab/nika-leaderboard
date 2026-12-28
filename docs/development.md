@@ -50,6 +50,8 @@ For restricted trajectories, configure the repository secret `HF_TOKEN`. Validat
 
 An entry without paired trajectories gets scores-only validation instead of an audit. Package discovery looks for the trajectories that the scores package names in `trajectories_relpath`, on the dataset's `main` branch or in an open Hub PR, and waits up to 10 minutes because `nika leaderboard submit` opens the Hub PR after the GitHub PR. The `validate` check lists entries it found without trajectories. The site build marks an official entry unverified, with the reason "Trajectories were not provided.", while its trajectories are missing from `main`; a daily rebuild picks up trajectories merged later. If trajectories arrive after validation, close and reopen the PR so CI audits them before you merge the Hub PR. Entries in `catalog/unverified.json` skip the lookup and keep their recorded reason.
 
+Scores are validated against the current copy of the release. To accept a run of an earlier copy of 0.2.0, set `release_commit` in its `catalog/unverified.json` record to the NIKA commit the run recorded, and merge that record before validating the entry PR. CI then checks the package against the release files at that commit.
+
 If an entry PR gets no validation run, or the run ends with `startup_failure` and no jobs, check **Settings → Actions → Policy insights** for a blocked event. The [entry audit event policy](../.github/policies/submission-audit.json) allows `pull_request_target` and `workflow_dispatch` for this workflow only. A repository administrator can install it again:
 
 ```shell

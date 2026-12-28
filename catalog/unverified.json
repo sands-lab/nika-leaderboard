@@ -10,5 +10,10 @@
   "0.2.0/20261105_veneta_worldmodel_gemma_4_31b_fp8": {
     "reason": "Trajectories were not provided. Scores and memory-isolation claims have not been independently verified.",
     "source_pr": "https://github.com/sands-lab/nika-leaderboard/pull/89"
+  },
+  "0.2.0/20261225_veneta_veneta_yuhwa_1_0_enterprise_max_proprietary": {
+    "reason": "Trajectories were not provided. Scores have not been independently verified.",
+    "source_pr": "https://github.com/sands-lab/nika-leaderboard/pull/121",
+    "release_commit": "ac4422d8a4a03be2b905e28edf72993d467e1b81"
   }
 }
