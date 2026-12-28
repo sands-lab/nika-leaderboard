@@ -81,6 +81,17 @@ const github = {rest: {pulls: {get: async () => ({data: {
         self.assertEqual(output["audit_packages"], "")
         self.assertEqual(output["scores_ref"], "entry-pr-sha")
 
+    def test_policy_names_the_release_copy_an_entry_ran(self):
+        files = [{"filename": PACKAGE + "/metadata.yaml"}]
+        review = {"reason": "Trajectories not provided."}
+        for commit, expected in [("a" * 40, f"{PACKAGE} {'a' * 40}"), (None, "")]:
+            policy = {**review, **({"release_commit": commit} if commit else {})}
+            result = self.route(files, {"0.2.0/example": policy})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["release_commits"], expected)
+        result = self.route(files, {"0.2.0/example": {**review, "release_commit": "dev"}})
+        self.assertNotEqual(result.returncode, 0)
+
     def test_missing_policy_requires_trajectory_audit(self):
         result = self.route([{"filename": PACKAGE + "/metadata.yaml"}], None)
         self.assertEqual(result.returncode, 0, result.stderr)
